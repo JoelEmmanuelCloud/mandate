@@ -22,7 +22,7 @@ const schema = z.object({
   ),
   LOOP_INTERVAL_SECONDS: z.coerce.number().int().min(30).default(180),
   MIN_MOVE_USDC: z.coerce.number().positive().default(1),
-  MIN_HBAR_FOR_FEES: z.coerce.number().nonnegative().default(5),
+  MIN_HBAR_FOR_FEES: z.coerce.number().nonnegative().default(25),
   SLIPPAGE_BPS: z.coerce.number().int().min(1).max(2000).default(100),
   GEMINI_API_KEY: z.string().min(1).optional(),
   GEMINI_MODEL: z.string().default("gemini-4-hydrogen"),
