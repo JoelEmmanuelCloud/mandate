@@ -1,4 +1,4 @@
-import type { Config } from "./config.ts";
+import { agentIdentity, type Config } from "./config.ts";
 import type { Ens, Rules } from "./ens.ts";
 import type { Hedera } from "./hedera.ts";
 import { stepsToTxs, writeLog, type LogEntry } from "./log.ts";
@@ -37,6 +37,7 @@ export class Agent {
         v: 1,
         at,
         ens: this.ens.name,
+        agent: agentIdentity(this.config),
         id: "rules",
         action: "hold",
         status: "hold",
@@ -148,6 +149,7 @@ export class Agent {
       v: 1,
       at,
       ens: this.ens.name,
+      agent: agentIdentity(this.config),
       id: decision.id,
       action: decision.action,
       status,

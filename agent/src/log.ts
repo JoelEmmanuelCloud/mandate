@@ -7,6 +7,7 @@ export type LogEntry = {
   v: 1;
   at: string;
   ens: string;
+  agent: string | null;
   id: string;
   action: Decision["action"];
   status: Decision["status"] | "done" | "failed";
