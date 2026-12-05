@@ -1,6 +1,7 @@
 export type MarketData = {
   hbarUsd: number;
   dailyVolatilityPct: number;
+  change24hPct: number;
   samples: number;
 };
 
@@ -17,6 +18,7 @@ export async function fetchMarketData(url: string): Promise<MarketData> {
   return {
     hbarUsd: points[points.length - 1][1],
     dailyVolatilityPct: dailyVolatility(points),
+    change24hPct: (points[points.length - 1][1] / points[0][1] - 1) * 100,
     samples: points.length,
   };
 }
