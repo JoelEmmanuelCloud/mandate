@@ -9,12 +9,13 @@ A small business or DAO keeps money in USDC. Most of it sits idle, but some is n
 1. The agent has an ENS name on Sepolia, for example `treasury.mandate.eth`.
 2. The owner writes the rules as text records on that name (list below).
 3. Every few minutes the agent reads the rules, its balances on Hedera, the pool's live reserves, and the last 24 hours of HBAR prices.
-4. It proposes a move, then runs fixed checks against the rules. A move that breaks a rule is refused or made smaller. A move above the approval limit waits for the owner.
-5. If the move passes, the agent makes it on SaucerSwap (testnet) from its own Hedera account.
-6. It writes the decision and the reason to a Hedera Consensus Service topic that only its key can write to.
-7. It updates its own status records on the ENS name. It cannot change the rule records.
+4. The AI looks at the treasury, the live market and its own recent decisions, and proposes a move: deposit, withdraw or hold, and how much.
+5. Fixed checks then test that move against the rules. A move that breaks a rule is refused or made smaller. A move above the approval limit waits for the owner.
+6. If the move passes, the agent makes it on SaucerSwap (testnet) from its own Hedera account.
+7. It writes the AI's proposal, its reasoning, the checks and the final decision to a Hedera Consensus Service topic that only its key can write to.
+8. It updates its own status records on the ENS name. It cannot change the rule records.
 
-The checks decide. The AI only explains the decision in plain words after it is made, and if the AI call fails the decision still stands.
+The AI decides what to do. The checks decide how far it may go, and they always have the last word. The AI does not see the limits, so it cannot talk its way around them. If the AI call fails, the agent falls back to a simple rule-based proposal and the same checks still apply.
 
 ## The rules (text records on the ENS name)
 
@@ -43,20 +44,38 @@ The agent only writes a status record when its value changes, to save gas.
 
 ## How the agent decides
 
-Each round, in this order:
+Each round the AI (`claude-opus-5-5`, in `agent/src/propose.ts`) gets:
+
+- cash, money in pools, and how many days of bills the cash covers
+- bills per day
+- the HBAR price, its change over 24 hours, and how much it swings in a day
+- each pool's size, whether it is allowed, and how much the treasury holds in it
+- its last six proposals and what the checks did with them
+
+It answers with one move (deposit, withdraw or hold), an amount in whole USDC, and two or three plain sentences of reasoning. It never sees the limits on the ENS name.
+
+Then the checks run, in this order:
 
 1. **Paused?** Do nothing.
 2. **Enough HBAR for fees?** If not, do nothing.
 3. **Holding a pool that is no longer allowed?** Pull it back.
 4. **Prices swinging more than `maxVolatility`?** Pull money back from the biggest pool.
 5. **Cash below `reserveDays` of bills?** Pull back the shortfall from the biggest pool.
-6. **Otherwise propose a deposit:** fill the allowed pool with the most room, up to `maxPoolShare` of the treasury. Then:
+
+Steps 1 to 5 overrule the AI. After them, the AI's move is checked:
+
+- **Hold:** hold.
+- **Withdraw:** only from a pool the treasury holds, and no more than `maxTrade`.
+- **Deposit:** only into a pool in `mandate.pools`. Then:
+   - If it would put more than `maxPoolShare` of the treasury in that pool, make it smaller.
    - If prices swing too much, refuse.
    - If the deposit would leave less than `reserveDays` of bills, make it smaller. If nothing is spare, refuse and say how many days would be left.
    - If it is bigger than `maxTrade`, make it `maxTrade`.
    - If it is bigger than `approvalAbove`, wait. The log and status show an ID. When the owner writes that ID to `mandate.approve`, the agent checks the rules again and makes the move.
 
-Withdrawals that protect cash do not wait for approval, but they still follow `maxTrade`.
+Withdrawals do not wait for approval, but they still follow `maxTrade`.
+
+If the AI is turned off (`PROPOSE_WITH_AI=false`) or its call fails, the agent proposes to fill the allowed pool with the most room, and the same checks apply. When the owner approves a waiting move, the agent makes that move instead of asking the AI again.
 
 Example log reasons:
 
@@ -90,14 +109,20 @@ Messages are base64. Large ones can be split into chunks (see `chunk_info`), so 
   "amount": 50,
   "reduced": true,
   "reason": "Deposit 50.00 USDC into 0.0.2661044, made smaller ...",
-  "explanation": "Plain words from the AI, or null",
+  "proposal": {
+    "by": "ai",
+    "action": "deposit",
+    "pool": "0.0.2661044",
+    "amount": 1200,
+    "reasoning": "Cash covers 41 days of bills and HBAR moved only 4% today, so most of the spare cash can earn fees."
+  },
   "checks": [{ "rule": "mandate.maxTrade", "passed": false, "note": "move of 1200.00 USDC, largest allowed 50.00 USDC" }],
   "state": { "cash": 1950, "pooled": 50, "days": 39, "volatility": 4.2, "hbarUsd": 0.0434 },
   "txs": ["0.0.1234@1764943392.123456789"]
 }
 ```
 
-`status` is one of `done`, `failed`, `refused`, `awaiting_approval`, `hold`. A round is only logged when the decision changes, or when a move is made.
+`status` is one of `done`, `failed`, `refused`, `awaiting_approval`, `hold`. `proposal.by` is `ai`, `rules` (the AI was off or failed) or `approval` (the owner approved a waiting move). A round is only logged when the decision changes, or when a move is made.
 
 ## Setup
 
@@ -119,7 +144,7 @@ Fill in `.env`:
 | `ENS_STATUS_NAME` | Leave empty to write status on `ENS_NAME`. Set it to a subname such as `status.treasury.mandate.eth` if the agent gets its own subname instead. |
 | `SEPOLIA_RPC_URL` | Any Sepolia RPC URL |
 | `AGENT_EVM_PRIVATE_KEY` | The Sepolia key the owner gave status-only write rights. Leave empty to skip status writes. |
-| `ANTHROPIC_API_KEY` | For the plain-words explanation. Set `EXPLAIN_WITH_AI=false` to turn it off. |
+| `ANTHROPIC_API_KEY` | For the AI that proposes each move. Set `PROPOSE_WITH_AI=false` to use the rule-based proposal instead. |
 
 Then:
 
@@ -157,7 +182,7 @@ agent/
   src/hedera.ts      Hedera client and mirror node reads
   src/saucerswap.ts  pool reads, quotes, swaps, deposits, withdrawals
   src/risk.ts        the checks and the decision
-  src/explain.ts     plain-words explanation
+  src/propose.ts     the AI that proposes each move
   src/log.ts         decision log on Hedera
   src/agent.ts       one round: read, decide, act, log, update status
   src/index.ts       runs a round every LOOP_INTERVAL_SECONDS
@@ -170,7 +195,7 @@ docs/Mandate_Plan.pdf  the plan we wrote before starting
 
 - `@hashgraph/sdk` for Hedera transactions and the log topic
 - `viem` for ENS on Sepolia and for encoding SaucerSwap contract calls
-- `@anthropic-ai/sdk` for the plain-words explanation
+- `@anthropic-ai/sdk` for the AI that proposes each move
 - `zod` for checking settings
 
 Price history comes from the public CoinGecko API. Pool data is read from the Hedera mirror node.
@@ -178,4 +203,4 @@ Price history comes from the public CoinGecko API. Pool data is read from the He
 ## AI tools used
 
 - The agent code in `agent/` (all of `src/`, `scripts/` and `test/`) and this README were written with Claude Code, from the plan in `docs/Mandate_Plan.pdf`. We reviewed and tested the code.
-- At run time the agent calls Claude (`claude-opus-5-5`) in `agent/src/explain.ts` only to write a plain-words explanation of a decision that the checks in `agent/src/risk.ts` already made.
+- At run time the agent calls Claude (`claude-opus-5-5`) in `agent/src/propose.ts` to propose each move and give its reasoning. The checks in `agent/src/risk.ts` then refuse it or make it smaller.
