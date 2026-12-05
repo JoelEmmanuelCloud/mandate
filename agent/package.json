@@ -12,6 +12,7 @@
     "test": "node --test 'test/**/*.test.ts'",
     "setup:topic": "node --env-file-if-exists=.env scripts/create-topic.ts",
     "setup:associate": "node --env-file-if-exists=.env scripts/associate.ts",
+    "setup:identity": "node --env-file-if-exists=.env scripts/register-identity.ts",
     "swap": "node --env-file-if-exists=.env scripts/swap.ts"
   },
   "dependencies": {

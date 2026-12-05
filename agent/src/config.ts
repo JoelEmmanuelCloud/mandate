@@ -26,6 +26,11 @@ const schema = z.object({
   SLIPPAGE_BPS: z.coerce.number().int().min(1).max(2000).default(100),
   GEMINI_API_KEY: z.string().min(1).optional(),
   GEMINI_MODEL: z.string().default("gemini-4-hydrogen"),
+  ERC8004_REGISTRY: z
+    .string()
+    .regex(/^0x[0-9a-fA-F]{40}$/, "must be a 20-byte hex address")
+    .default("0x8004A818BFB912233c491871b3d84c89A494BD9e"),
+  ERC8004_AGENT_ID: z.coerce.number().int().nonnegative().optional(),
   PROPOSE_WITH_AI: z
     .enum(["true", "false"])
     .default("true")
@@ -54,4 +59,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         : "https://testnet.mirrornode.hedera.com"),
     statusName: c.ENS_STATUS_NAME ?? c.ENS_NAME,
   };
+}
+
+export function agentRegistry(config: Config): string {
+  return `eip155:${config.HEDERA_NETWORK === "mainnet" ? 295 : 296}:${config.ERC8004_REGISTRY}`;
+}
+
+export function agentIdentity(config: Config): string | null {
+  return config.ERC8004_AGENT_ID === undefined ? null : `${agentRegistry(config)}:${config.ERC8004_AGENT_ID}`;
 }
