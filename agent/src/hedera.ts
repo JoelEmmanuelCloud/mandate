@@ -85,6 +85,14 @@ export class Mirror {
     return body.result;
   }
 
+  async evmAddress(accountId: string): Promise<Hex> {
+    const body = await this.get<{ evm_address?: string | null }>(`/api/v1/accounts/${accountId}`);
+    if (!body.evm_address || !/^0x[0-9a-fA-F]{40}$/.test(body.evm_address)) {
+      throw new Error(`Mirror node has no EVM address for ${accountId}`);
+    }
+    return body.evm_address.toLowerCase() as Hex;
+  }
+
   async hbarBalance(accountId: string): Promise<bigint> {
     const body = await this.get<{ balance: { balance: number } }>(`/api/v1/accounts/${accountId}`);
     return BigInt(body.balance.balance);

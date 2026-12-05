@@ -63,7 +63,7 @@ export class SaucerSwap {
   private readonly router: Hex;
   private readonly usdc: Hex;
   private readonly whbar: Hex;
-  private readonly self: Hex;
+  private selfAddress: Promise<Hex> | null = null;
 
   constructor(hedera: Hedera, config: Config) {
     this.hedera = hedera;
@@ -71,7 +71,14 @@ export class SaucerSwap {
     this.router = idToEvm(config.SAUCERSWAP_ROUTER_ID);
     this.usdc = tokenEvm(config.USDC_TOKEN_ID);
     this.whbar = tokenEvm(config.WHBAR_TOKEN_ID);
-    this.self = idToEvm(hedera.accountId.toString());
+  }
+
+  private self(): Promise<Hex> {
+    this.selfAddress ??= this.hedera.mirror.evmAddress(this.hedera.accountId.toString()).catch((e: unknown) => {
+      this.selfAddress = null;
+      throw e;
+    });
+    return this.selfAddress;
   }
 
   private raw(pair: Hex, functionName: "token0" | "token1" | "lpToken" | "totalSupply" | "getReserves"): Promise<Hex> {
@@ -176,7 +183,7 @@ export class SaucerSwap {
     const data = encodeFunctionData({
       abi: routerAbi,
       functionName: "swapExactTokensForETH",
-      args: [usdcUnits, this.minOut(expected), path, this.self, this.deadline()],
+      args: [usdcUnits, this.minOut(expected), path, await this.self(), this.deadline()],
     });
     const { id, result } = await this.execute(data, GAS.swap);
     const amounts = decodeFunctionResult({ abi: routerAbi, functionName: "swapExactTokensForETH", data: result });
@@ -190,7 +197,7 @@ export class SaucerSwap {
     const data = encodeFunctionData({
       abi: routerAbi,
       functionName: "swapExactETHForTokens",
-      args: [this.minOut(expected), path, this.self, this.deadline()],
+      args: [this.minOut(expected), path, await this.self(), this.deadline()],
     });
     const { id, result } = await this.execute(data, GAS.swap, tinybar);
     const amounts = decodeFunctionResult({ abi: routerAbi, functionName: "swapExactETHForTokens", data: result });
@@ -208,7 +215,7 @@ export class SaucerSwap {
     const data = encodeFunctionData({
       abi: routerAbi,
       functionName: "addLiquidityETH",
-      args: [this.usdc, tokenSide, this.minOut(tokenSide), this.minOut(swap.hbarOut), this.self, this.deadline()],
+      args: [this.usdc, tokenSide, this.minOut(tokenSide), this.minOut(swap.hbarOut), await this.self(), this.deadline()],
     });
     const { id } = await this.execute(data, GAS.addLiquidity, swap.hbarOut);
     steps.push({ label: `add ${fromUnits(usdcUnits)} USDC of liquidity to ${pool.id}`, transactionId: id });
@@ -227,7 +234,7 @@ export class SaucerSwap {
     const data = encodeFunctionData({
       abi: routerAbi,
       functionName: "removeLiquidityETH",
-      args: [this.usdc, liquidity, this.minOut(expectedUsdc), this.minOut(expectedHbar), this.self, this.deadline()],
+      args: [this.usdc, liquidity, this.minOut(expectedUsdc), this.minOut(expectedHbar), await this.self(), this.deadline()],
     });
     const { id, result } = await this.execute(data, GAS.removeLiquidity);
     const [, hbarOut] = decodeFunctionResult({ abi: routerAbi, functionName: "removeLiquidityETH", data: result });
