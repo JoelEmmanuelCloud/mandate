@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { parseRules, type Rules } from "../src/ens.ts";
 import { dailyVolatility } from "../src/prices.ts";
-import { decide, type Approval, type Snapshot } from "../src/risk.ts";
+import { decide, type Approval, type Proposal, type Snapshot } from "../src/risk.ts";
 
 const ENS = "treasury.mandate.eth";
 const POOL = "0.0.2661044";
@@ -135,6 +135,75 @@ describe("decide", () => {
   it("does nothing while paused or short of fee money", () => {
     assert.equal(decide(rules({ paused: true }), snapshot(), limits, ENS, null).status, "hold");
     assert.equal(decide(rules(), snapshot({ hbarForFees: 1 }), limits, ENS, null).status, "hold");
+  });
+});
+
+describe("decide with an AI proposal", () => {
+  const ask = (action: Proposal["action"], amountUsdc: number, poolId: string | null = POOL): Proposal => ({
+    action,
+    poolId,
+    amountUsdc,
+  });
+
+  it("shrinks the proposed deposit to the largest-trade rule, and follows the rule when it changes", () => {
+    const first = decide(rules({ maxTrade: 500 }), snapshot(), limits, ENS, null, ask("deposit", 900));
+    assert.equal(first.status, "execute");
+    assert.equal(first.proposedUsdc, 900);
+    assert.equal(first.amountUsdc, 500);
+
+    const second = decide(rules({ maxTrade: 50 }), snapshot(), limits, ENS, null, ask("deposit", 900));
+    assert.equal(second.amountUsdc, 50);
+    assert.match(second.reason, /made smaller from 900\.00 USDC .*largest trade 50\.00 USDC/);
+  });
+
+  it("refuses a proposed deposit that would break the cash reserve", () => {
+    const d = decide(rules({ maxPoolShare: 80 }), snapshot({ cashUsdc: 650 }), limits, ENS, null, ask("deposit", 500));
+    assert.equal(d.status, "refused");
+    assert.match(d.reason, /^Refused: only 3 days of bills would be left; the rule on treasury\.mandate\.eth says keep 14\./);
+  });
+
+  it("refuses a deposit into a pool the owner did not allow", () => {
+    const d = decide(rules(), snapshot(), limits, ENS, null, ask("deposit", 100, "0.0.999"));
+    assert.equal(d.status, "refused");
+    assert.match(d.reason, /mandate\.pools/);
+  });
+
+  it("cuts a deposit to the pool share limit", () => {
+    const d = decide(rules({ maxTrade: 5000, maxPoolShare: 10 }), snapshot(), limits, ENS, null, ask("deposit", 900));
+    assert.equal(d.status, "execute");
+    assert.equal(d.amountUsdc, 200);
+    assert.match(d.reason, /at most 10\.0% of the treasury in one pool/);
+  });
+
+  it("holds when the AI chooses to hold", () => {
+    const d = decide(rules(), snapshot(), limits, ENS, null, ask("hold", 0, null));
+    assert.equal(d.status, "hold");
+    assert.equal(d.action, "hold");
+  });
+
+  it("makes a proposed withdrawal within the largest-trade rule", () => {
+    const held = snapshot({ holdings: [{ poolId: POOL, valueUsdc: 400 }] });
+    const d = decide(rules({ maxTrade: 100 }), held, limits, ENS, null, ask("withdraw", 300));
+    assert.equal(d.action, "withdraw");
+    assert.equal(d.status, "execute");
+    assert.equal(d.amountUsdc, 100);
+  });
+
+  it("refuses to withdraw from a pool that holds nothing", () => {
+    const d = decide(rules(), snapshot(), limits, ENS, null, ask("withdraw", 100));
+    assert.equal(d.status, "refused");
+  });
+
+  it("still pulls money back when cash runs low, whatever the AI proposes", () => {
+    const low = snapshot({ cashUsdc: 400, holdings: [{ poolId: POOL, valueUsdc: 1000 }] });
+    const d = decide(rules(), low, limits, ENS, null, ask("deposit", 300));
+    assert.equal(d.action, "withdraw");
+    assert.equal(d.amountUsdc, 300);
+  });
+
+  it("does nothing while paused, whatever the AI proposes", () => {
+    const d = decide(rules({ paused: true }), snapshot(), limits, ENS, null, ask("deposit", 300));
+    assert.equal(d.status, "hold");
   });
 });
 

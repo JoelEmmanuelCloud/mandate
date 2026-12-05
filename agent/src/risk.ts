@@ -34,7 +34,9 @@ export type Decision = {
   reason: string;
 };
 
-export type Approval = { id: string; action: Action; poolId: string | null; amountUsdc: number };
+export type Proposal = { action: Action; poolId: string | null; amountUsdc: number };
+
+export type Approval ={ id: string; action: Action; poolId: string | null; amountUsdc: number };
 
 export type Totals = {
   pooledUsdc: number;
@@ -93,6 +95,7 @@ export function decide(
   limits: Limits,
   ensName: string,
   approval: Approval | null,
+  proposal: Proposal | null = null,
 ): Decision {
   const t = totals(rules, s);
   const checks: Check[] = [];
@@ -171,6 +174,55 @@ export function decide(
     );
   }
 
+  if (proposal?.action === "hold") {
+    return make("hold", null, 0, 0, "hold", checks, "Holding: the agent chose not to move money this round.");
+  }
+
+  if (proposal?.action === "withdraw") {
+    const holding = s.holdings.find((h) => h.poolId === proposal.poolId);
+    if (!holding || holding.valueUsdc < limits.minMoveUsdc) {
+      return make(
+        "withdraw",
+        proposal.poolId,
+        proposal.amountUsdc,
+        0,
+        "refused",
+        checks,
+        `Refused: the agent asked to pull ${usd(proposal.amountUsdc)} from ${proposal.poolId ?? "no pool"}, but nothing is held there.`,
+      );
+    }
+    return withdraw(
+      limits,
+      holding,
+      Math.min(proposal.amountUsdc, holding.valueUsdc),
+      rules,
+      checks,
+      `The agent chose to pull money back from ${holding.poolId}`,
+    );
+  }
+
+  if (proposal?.action === "deposit") {
+    const target = proposal.poolId;
+    const allowed = target !== null && rules.pools.includes(target);
+    checks.push({
+      rule: "mandate.pools",
+      passed: allowed,
+      note: `${target ?? "no pool"} ${allowed ? "is" : "is not"} on the allowed list`,
+    });
+    if (!allowed || target === null) {
+      return make(
+        "deposit",
+        target,
+        proposal.amountUsdc,
+        0,
+        "refused",
+        checks,
+        `Refused: ${target ?? "no pool"} is not one of the pools mandate.pools on ${ensName} allows.`,
+      );
+    }
+    return deposit(rules, s, t, limits, ensName, approval, checks, target, proposal.amountUsdc, tooVolatile);
+  }
+
   let poolId: string | null = null;
   let room = 0;
   for (const candidate of rules.pools) {
@@ -181,16 +233,14 @@ export function decide(
       poolId = candidate;
     }
   }
-  const proposal = Math.min(room, s.cashUsdc);
-  const sharePassed = poolId !== null && proposal >= limits.minMoveUsdc;
-  checks.push({
-    rule: "mandate.maxPoolShare",
-    passed: sharePassed,
-    note: poolId
-      ? `${poolId} can take ${usd(Math.max(0, room))} more before it holds ${pct(rules.maxPoolShare)} of the treasury`
-      : `every allowed pool already holds ${pct(rules.maxPoolShare)} of the treasury`,
-  });
-  if (!sharePassed) {
+  if (poolId === null || Math.min(room, s.cashUsdc) < limits.minMoveUsdc) {
+    checks.push({
+      rule: "mandate.maxPoolShare",
+      passed: false,
+      note: poolId
+        ? `${poolId} can take ${usd(Math.max(0, room))} more before it holds ${pct(rules.maxPoolShare)} of the treasury`
+        : `every allowed pool already holds ${pct(rules.maxPoolShare)} of the treasury`,
+    });
     return make(
       "hold",
       poolId,
@@ -201,12 +251,56 @@ export function decide(
       `Holding: the allowed pools already hold what the rule on ${ensName} allows (${pct(rules.maxPoolShare)} of the treasury).`,
     );
   }
+  return deposit(rules, s, t, limits, ensName, approval, checks, poolId, Math.min(room, s.cashUsdc), tooVolatile);
+}
+
+function deposit(
+  rules: Rules,
+  s: Snapshot,
+  t: Totals,
+  limits: Limits,
+  ensName: string,
+  approval: Approval | null,
+  checks: Check[],
+  poolId: string,
+  requested: number,
+  tooVolatile: boolean,
+): Decision {
+  const held = s.holdings.find((h) => h.poolId === poolId)?.valueUsdc ?? 0;
+  const room = (rules.maxPoolShare / 100) * t.totalUsdc - held;
+  const notes: string[] = [];
+  let amount = requested;
+  if (amount > s.cashUsdc) {
+    amount = s.cashUsdc;
+    notes.push(`only ${usd(s.cashUsdc)} in cash`);
+  }
+  const shareOk = amount <= room;
+  checks.push({
+    rule: "mandate.maxPoolShare",
+    passed: shareOk,
+    note: `${poolId} can take ${usd(Math.max(0, room))} more before it holds ${pct(rules.maxPoolShare)} of the treasury`,
+  });
+  if (!shareOk) {
+    if (room < limits.minMoveUsdc) {
+      return make(
+        "deposit",
+        poolId,
+        requested,
+        0,
+        "refused",
+        checks,
+        `Refused: ${poolId} already holds ${pct(rules.maxPoolShare)} of the treasury, the most the rule on ${ensName} allows.`,
+      );
+    }
+    amount = room;
+    notes.push(`at most ${pct(rules.maxPoolShare)} of the treasury in one pool`);
+  }
 
   if (tooVolatile) {
     return make(
       "deposit",
       poolId,
-      proposal,
+      requested,
       0,
       "refused",
       checks,
@@ -215,20 +309,18 @@ export function decide(
   }
 
   const spare = s.cashUsdc - t.reserveUsdc;
-  let amount = proposal;
-  const notes: string[] = [];
   if (amount > spare) {
     if (spare < limits.minMoveUsdc) {
       const daysAfter =
-        rules.dailyBills > 0 ? (s.cashUsdc - proposal) / rules.dailyBills : Number.POSITIVE_INFINITY;
+        rules.dailyBills > 0 ? (s.cashUsdc - amount) / rules.dailyBills : Number.POSITIVE_INFINITY;
       return make(
         "deposit",
         poolId,
-        proposal,
+        requested,
         0,
         "refused",
         checks,
-        `Refused: only ${days(daysAfter)} days of bills would be left; the rule on ${ensName} says keep ${rules.reserveDays}. (Proposed: ${usd(proposal)} into ${poolId}.)`,
+        `Refused: only ${days(daysAfter)} days of bills would be left; the rule on ${ensName} says keep ${rules.reserveDays}. (Proposed: ${usd(requested)} into ${poolId}.)`,
       );
     }
     amount = spare;
@@ -248,7 +340,7 @@ export function decide(
     return make(
       "deposit",
       poolId,
-      proposal,
+      requested,
       0,
       "refused",
       checks,
@@ -258,7 +350,7 @@ export function decide(
 
   const base =
     notes.length > 0
-      ? `Deposit ${usd(amount)} into ${poolId}, made smaller from ${usd(proposal)} by the rules on ${ensName} (${notes.join(", ")})`
+      ? `Deposit ${usd(amount)} into ${poolId}, made smaller from ${usd(requested)} by the rules on ${ensName} (${notes.join(", ")})`
       : `Deposit ${usd(amount)} into ${poolId}`;
   const keepNote = `${days(rules.dailyBills > 0 ? (s.cashUsdc - amount) / rules.dailyBills : Number.POSITIVE_INFINITY)} days of bills stay in cash`;
 
@@ -277,12 +369,12 @@ export function decide(
       rules.approvedId === approval.id;
     if (approved) {
       const finalAmount = Math.min(amount, approval.amountUsdc);
-      return make("deposit", poolId, proposal, finalAmount, "execute", checks, `${base}, approved by the owner on ${ensName}; ${keepNote}.`);
+      return make("deposit", poolId, requested, finalAmount, "execute", checks, `${base}, approved by the owner on ${ensName}; ${keepNote}.`);
     }
     return make(
       "deposit",
       poolId,
-      proposal,
+      requested,
       amount,
       "awaiting_approval",
       checks,
@@ -290,7 +382,7 @@ export function decide(
     );
   }
 
-  return make("deposit", poolId, proposal, amount, "execute", checks, `${base}; ${keepNote}.`);
+  return make("deposit", poolId, requested, amount, "execute", checks, `${base}; ${keepNote}.`);
 }
 
 function withdraw(
