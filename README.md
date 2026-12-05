@@ -173,7 +173,26 @@ npm test        # risk check tests
 
 ### Running it all the time
 
-The agent is a plain Node.js process with no web server. On Railway or Render, create a worker (background) service with root directory `agent`, start command `npm start`, and the settings above as environment variables.
+The agent is a plain Node.js process with no web server. Ours runs on a Google Compute Engine e2-micro VM (Debian 12, Node.js 24) as a systemd service named `mandate-agent`. It runs as its own `mandate` user, restarts on crash or reboot, and reads its settings from `/opt/mandate/app/agent/.env`, which only that user can read.
+
+Ship a new version from the repo root:
+
+```
+git archive --format=tar.gz -o /tmp/agent.tgz HEAD agent
+gcloud compute scp /tmp/agent.tgz mandate-agent:/tmp/ --project=<project> --zone=us-central1-a
+gcloud compute ssh mandate-agent --project=<project> --zone=us-central1-a --command='
+  sudo cp /opt/mandate/app/agent/.env /tmp/agent.env
+  sudo rm -rf /opt/mandate/app && sudo mkdir -p /opt/mandate/app
+  sudo tar -xzf /tmp/agent.tgz -C /opt/mandate/app
+  sudo mv /tmp/agent.env /opt/mandate/app/agent/.env
+  sudo chown -R mandate:mandate /opt/mandate && sudo chmod 600 /opt/mandate/app/agent/.env
+  cd /opt/mandate/app/agent && sudo -u mandate npm ci --omit=dev
+  sudo systemctl restart mandate-agent'
+```
+
+Watch it: `gcloud compute ssh mandate-agent --project=<project> --zone=us-central1-a --command='sudo journalctl -u mandate-agent -f'`
+
+Run only one copy of the agent at a time. Two copies on the same account would both make the same moves.
 
 ## Giving the agent status-only rights on ENS (ENSv2)
 
