@@ -15,7 +15,7 @@
     "swap": "node --env-file-if-exists=.env scripts/swap.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.17.0",
+    "@google/genai": "^3.7.0",
     "@hashgraph/sdk": "^2.81.0",
     "viem": "^2.58.10",
     "zod": "^4.6.7"

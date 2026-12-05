@@ -1,5 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
-import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import type { Proposal } from "./risk.ts";
 
@@ -11,15 +10,26 @@ Weigh how many days of bills the cash covers, how much the HBAR price is swingin
 
 The owner has set limits on the agent's ENS name. Fixed checks apply them after you propose and may shrink or refuse your move. You do not see those limits. Propose what you judge best for the treasury; the checks keep it within the owner's rules.
 
-amountUsdc is whole USDC, 0 when holding. A deposit must name an allowed pool. A withdrawal must name a pool the treasury holds.
+amountUsdc is whole USDC, 0 when holding. A deposit must name an allowed pool. A withdrawal must name a pool the treasury holds. pool is an empty string when holding.
 reasoning is two or three short sentences in plain English for the business owner, naming the numbers that drove your choice. No jargon, no markdown.`;
 
 const Answer = z.object({
   action: z.enum(["deposit", "withdraw", "hold"]),
-  pool: z.string().nullable(),
+  pool: z.string(),
   amountUsdc: z.number(),
   reasoning: z.string(),
 });
+
+const answerSchema = {
+  type: "object",
+  properties: {
+    action: { type: "string", enum: ["deposit", "withdraw", "hold"] },
+    pool: { type: "string", description: "Pool ID such as 0.0.2661044, or an empty string when holding" },
+    amountUsdc: { type: "number", description: "Whole USDC, 0 when holding" },
+    reasoning: { type: "string", description: "Two or three short plain-English sentences for the owner" },
+  },
+  required: ["action", "pool", "amountUsdc", "reasoning"],
+};
 
 export type PoolView = { id: string; allowed: boolean; poolSizeUsdc: number; heldUsdc: number };
 
@@ -39,32 +49,32 @@ export type ProposalInput = {
 export type AiProposal = Proposal & { reasoning: string };
 
 export class Proposer {
-  private readonly client: Anthropic;
+  private readonly client: GoogleGenAI;
   private readonly model: string;
 
-  constructor(model: string) {
-    this.client = new Anthropic();
+  constructor(apiKey: string, model: string) {
+    this.client = new GoogleGenAI({ apiKey });
     this.model = model;
   }
 
-  async propose(input: ProposalInput): Promise<AiProposal | null> {
-    const response = await this.client.beta.messages.parse({
+  async propose(input: ProposalInput): Promise<AiProposal> {
+    const interaction = await this.client.interactions.create({
       model: this.model,
-      max_tokens: 16000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      output_config: { effort: "medium", format: betaZodOutputFormat(Answer) },
-      system: SYSTEM,
-      messages: [{ role: "user", content: JSON.stringify(input) }],
+      system_instruction: SYSTEM,
+      input: JSON.stringify(input),
+      response_format: { type: "text", mime_type: "application/json", schema: answerSchema },
+      generation_config: { thinking_level: "medium" },
+      store: false,
     });
-    if (response.stop_reason === "refusal") return null;
-    const answer = response.parsed_output;
-    if (!answer) return null;
+    if (interaction.status !== "completed" || !interaction.output_text) {
+      throw new Error(`Gemini answered with status ${interaction.status ?? "unknown"}`);
+    }
+    const answer = Answer.parse(JSON.parse(interaction.output_text));
     const amountUsdc = Number.isFinite(answer.amountUsdc) ? Math.max(0, Math.floor(answer.amountUsdc)) : 0;
     const reasoning = answer.reasoning.replace(/\s+/g, " ").trim().slice(0, 600);
     if (answer.action === "hold" || amountUsdc === 0) {
       return { action: "hold", poolId: null, amountUsdc: 0, reasoning };
     }
-    return { action: answer.action, poolId: answer.pool, amountUsdc, reasoning };
+    return { action: answer.action, poolId: answer.pool.trim() || null, amountUsdc, reasoning };
   }
 }
