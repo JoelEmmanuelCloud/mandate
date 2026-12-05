@@ -44,7 +44,7 @@ The agent only writes a status record when its value changes, to save gas.
 
 ## How the agent decides
 
-Each round the AI (`claude-opus-5-5`, in `agent/src/propose.ts`) gets:
+Each round the AI (Google Gemini, `gemini-4-hydrogen` by default, in `agent/src/propose.ts`) gets:
 
 - cash, money in pools, and how many days of bills the cash covers
 - bills per day
@@ -144,7 +144,7 @@ Fill in `.env`:
 | `ENS_STATUS_NAME` | Leave empty to write status on `ENS_NAME`. Set it to a subname such as `status.treasury.mandate.eth` if the agent gets its own subname instead. |
 | `SEPOLIA_RPC_URL` | Any Sepolia RPC URL |
 | `AGENT_EVM_PRIVATE_KEY` | The Sepolia key the owner gave status-only write rights. Leave empty to skip status writes. |
-| `ANTHROPIC_API_KEY` | For the AI that proposes each move. Set `PROPOSE_WITH_AI=false` to use the rule-based proposal instead. |
+| `GEMINI_API_KEY` | A Gemini API key from aistudio.google.com, for the AI that proposes each move. `GEMINI_MODEL` picks the model. Leave the key empty or set `PROPOSE_WITH_AI=false` to use the rule-based proposal instead. |
 
 Then:
 
@@ -195,7 +195,7 @@ docs/Mandate_Plan.pdf  the plan we wrote before starting
 
 - `@hashgraph/sdk` for Hedera transactions and the log topic
 - `viem` for ENS on Sepolia and for encoding SaucerSwap contract calls
-- `@anthropic-ai/sdk` for the AI that proposes each move
+- `@google/genai` for the AI that proposes each move
 - `zod` for checking settings
 
 Price history comes from the public CoinGecko API. Pool data is read from the Hedera mirror node.
@@ -203,4 +203,4 @@ Price history comes from the public CoinGecko API. Pool data is read from the He
 ## AI tools used
 
 - The agent code in `agent/` (all of `src/`, `scripts/` and `test/`) and this README were written with Claude Code, from the plan in `docs/Mandate_Plan.pdf`. We reviewed and tested the code.
-- At run time the agent calls Claude (`claude-opus-5-5`) in `agent/src/propose.ts` to propose each move and give its reasoning. The checks in `agent/src/risk.ts` then refuse it or make it smaller.
+- At run time the agent calls Google Gemini (`gemini-4-hydrogen` by default) in `agent/src/propose.ts` to propose each move and give its reasoning. The checks in `agent/src/risk.ts` then refuse it or make it smaller. The request is sent with `store: false`, so Google does not keep the conversation.
