@@ -1,0 +1,27 @@
+{
+  "name": "mandate-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/index.ts",
+    "check": "tsc --noEmit",
+    "test": "node --test 'test/**/*.test.ts'",
+    "setup:topic": "node --env-file-if-exists=.env scripts/create-topic.ts",
+    "setup:associate": "node --env-file-if-exists=.env scripts/associate.ts",
+    "swap": "node --env-file-if-exists=.env scripts/swap.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "@hashgraph/sdk": "^2.81.0",
+    "viem": "^2.58.10",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}
