@@ -2,16 +2,16 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Agent } from "./agent.ts";
 import { loadConfig } from "./config.ts";
 import { Ens } from "./ens.ts";
-import { Explainer } from "./explain.ts";
 import { connectHedera } from "./hedera.ts";
+import { Proposer } from "./propose.ts";
 import { SaucerSwap } from "./saucerswap.ts";
 
 const config = loadConfig();
 const hedera = connectHedera(config);
 const ens = new Ens(config);
 const swap = new SaucerSwap(hedera, config);
-const explainer = config.EXPLAIN_WITH_AI ? new Explainer(config.ANTHROPIC_MODEL) : null;
-const agent = new Agent(config, hedera, ens, swap, explainer);
+const proposer = config.PROPOSE_WITH_AI ? new Proposer(config.ANTHROPIC_MODEL) : null;
+const agent = new Agent(config, hedera, ens, swap, proposer);
 
 if (!config.HCS_TOPIC_ID) console.warn("HCS_TOPIC_ID is not set, so decisions are only printed here.");
 if (!config.AGENT_EVM_PRIVATE_KEY) console.warn("AGENT_EVM_PRIVATE_KEY is not set, so status records on ENS are not updated.");

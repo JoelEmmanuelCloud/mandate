@@ -25,7 +25,7 @@ const schema = z.object({
   MIN_HBAR_FOR_FEES: z.coerce.number().nonnegative().default(5),
   SLIPPAGE_BPS: z.coerce.number().int().min(1).max(2000).default(100),
   ANTHROPIC_MODEL: z.string().default("claude-opus-5-5"),
-  EXPLAIN_WITH_AI: z
+  PROPOSE_WITH_AI: z
     .enum(["true", "false"])
     .default("true")
     .transform((v) => v === "true"),

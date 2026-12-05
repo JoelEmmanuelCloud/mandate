@@ -1,6 +1,6 @@
 import { TopicMessageSubmitTransaction } from "@hashgraph/sdk";
 import type { Hedera } from "./hedera.ts";
-import type { Check, Decision } from "./risk.ts";
+import type { Action, Check, Decision } from "./risk.ts";
 import type { ExecutedStep } from "./saucerswap.ts";
 
 export type LogEntry = {
@@ -15,7 +15,13 @@ export type LogEntry = {
   amount: number;
   reduced: boolean;
   reason: string;
-  explanation: string | null;
+  proposal: {
+    by: "ai" | "rules" | "approval";
+    action: Action;
+    pool: string | null;
+    amount: number;
+    reasoning: string | null;
+  };
   checks: Check[];
   state: { cash: number; pooled: number; days: number | null; volatility: number; hbarUsd: number };
   txs: string[];

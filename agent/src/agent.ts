@@ -1,10 +1,10 @@
 import type { Config } from "./config.ts";
 import type { Ens, Rules } from "./ens.ts";
-import type { Explainer } from "./explain.ts";
 import type { Hedera } from "./hedera.ts";
 import { stepsToTxs, writeLog, type LogEntry } from "./log.ts";
 import { fetchMarketData } from "./prices.ts";
-import { decide, totals, type Approval, type Decision, type PoolHolding, type Snapshot } from "./risk.ts";
+import type { AiProposal, ProposalInput, Proposer } from "./propose.ts";
+import { decide, totals, type Approval, type Decision, type PoolHolding, type Proposal, type Snapshot } from "./risk.ts";
 import { fromUnits, type Position, type SaucerSwap } from "./saucerswap.ts";
 
 export class Agent {
@@ -12,19 +12,20 @@ export class Agent {
   private readonly hedera: Hedera;
   private readonly ens: Ens;
   private readonly swap: SaucerSwap;
-  private readonly explainer: Explainer | null;
+  private readonly proposer: Proposer | null;
   private readonly knownPools = new Set<string>();
   private readonly pending = new Map<string, Approval>();
   private readonly usedApprovals = new Set<string>();
   private lastLogKey: string | null = null;
   private lastStatusKey: string | null = null;
+  private readonly recent: string[] = [];
 
-  constructor(config: Config, hedera: Hedera, ens: Ens, swap: SaucerSwap, explainer: Explainer | null) {
+  constructor(config: Config, hedera: Hedera, ens: Ens, swap: SaucerSwap, proposer: Proposer | null) {
     this.config = config;
     this.hedera = hedera;
     this.ens = ens;
     this.swap = swap;
-    this.explainer = explainer;
+    this.proposer = proposer;
   }
 
   async tick(): Promise<void> {
@@ -44,7 +45,7 @@ export class Agent {
         amount: 0,
         reduced: false,
         reason,
-        explanation: null,
+        proposal: { by: "rules", action: "hold", pool: null, amount: 0, reasoning: null },
         checks: [],
         state: { cash: 0, pooled: 0, days: null, volatility: 0, hbarUsd: 0 },
         txs: [],
@@ -72,12 +73,44 @@ export class Agent {
     const t = totals(rules, snapshot);
 
     const approval = this.approvalFor(rules);
+    let by: LogEntry["proposal"]["by"] = "rules";
+    let proposal: Proposal | null = null;
+    let reasoning: string | null = null;
+    if (approval) {
+      by = "approval";
+      proposal = { action: approval.action, poolId: approval.poolId, amountUsdc: approval.amountUsdc };
+    } else if (!rules.paused) {
+      const ai = await this.propose({
+        ensName: this.ens.name,
+        dailyBills: rules.dailyBills,
+        cashUsdc: round(snapshot.cashUsdc),
+        pooledUsdc: round(t.pooledUsdc),
+        daysCovered: Number.isFinite(t.daysCovered) ? round(t.daysCovered) : null,
+        hbarUsd: market.hbarUsd,
+        hbarChange24hPct: round(market.change24hPct),
+        hbarDailySwingPct: round(market.dailyVolatilityPct),
+        pools: positions.map((p) => ({
+          id: p.pool.id,
+          allowed: rules.pools.includes(p.pool.id),
+          poolSizeUsdc: round(2 * fromUnits(p.pool.usdcReserve)),
+          heldUsdc: round(p.valueUsdc),
+        })),
+        recent: [...this.recent],
+      });
+      if (ai) {
+        by = "ai";
+        proposal = { action: ai.action, poolId: ai.poolId, amountUsdc: ai.amountUsdc };
+        reasoning = ai.reasoning;
+      }
+    }
+
     const decision = decide(
       rules,
       snapshot,
       { minMoveUsdc: this.config.MIN_MOVE_USDC, minHbarForFees: this.config.MIN_HBAR_FOR_FEES },
       this.ens.name,
       approval,
+      proposal,
     );
 
     if (decision.status === "awaiting_approval") {
@@ -106,7 +139,11 @@ export class Agent {
       }
     }
 
-    const explanation = await this.explain(rules, snapshot, t, decision);
+    const asked = proposal
+      ? `${proposal.action}${proposal.action === "hold" ? "" : ` ${proposal.amountUsdc} USDC ${proposal.action === "deposit" ? "into" : "from"} ${proposal.poolId}`}`
+      : "nothing";
+    this.recent.push(`${at.slice(0, 16)}Z proposed ${asked}; outcome ${status}: ${decision.reason}`);
+    if (this.recent.length > 6) this.recent.shift();
     const entry: LogEntry = {
       v: 1,
       at,
@@ -119,7 +156,13 @@ export class Agent {
       amount: decision.amountUsdc,
       reduced: decision.reduced,
       reason: decision.reason,
-      explanation,
+      proposal: {
+        by,
+        action: proposal?.action ?? decision.action,
+        pool: proposal ? proposal.poolId : decision.poolId,
+        amount: proposal ? proposal.amountUsdc : decision.proposedUsdc,
+        reasoning,
+      },
       checks: decision.checks,
       state: {
         cash: round(snapshot.cashUsdc),
@@ -163,12 +206,12 @@ export class Agent {
     return [];
   }
 
-  private async explain(rules: Rules, snapshot: Snapshot, t: ReturnType<typeof totals>, decision: Decision) {
-    if (!this.explainer) return null;
+  private async propose(input: ProposalInput): Promise<AiProposal | null> {
+    if (!this.proposer) return null;
     try {
-      return await this.explainer.explain(this.ens.name, rules, snapshot, t, decision);
+      return await this.proposer.propose(input);
     } catch (e) {
-      console.error(`Explanation failed: ${e instanceof Error ? e.message : String(e)}`);
+      console.error(`AI proposal failed, using the rule-based proposal: ${e instanceof Error ? e.message : String(e)}`);
       return null;
     }
   }
