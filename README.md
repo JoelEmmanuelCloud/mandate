@@ -101,6 +101,7 @@ Messages are base64. Large ones can be split into chunks (see `chunk_info`), so 
   "v": 1,
   "at": "2026-12-05T14:03:12.000Z",
   "ens": "treasury.mandate.eth",
+  "agent": "eip155:296:0x8004A818BFB912233c491871b3d84c89A494BD9e:342",
   "id": "3f9a0c1d2e",
   "action": "deposit",
   "status": "done",
@@ -132,6 +133,13 @@ Messages are base64. Large ones can be split into chunks (see `chunk_info`), so 
 | Decision log topic | `0.0.11745271` ([messages](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11745271/messages?order=desc)) |
 | SaucerSwap pool (USDC/HBAR) | `0.0.2661044`, share token `0.0.2661045` |
 | Agent wallet for ENS status writes (Sepolia) | `0x9bC4e10794B74B75df8D15999e907B74769905E6` |
+| On-chain agent identity (ERC-8004) | agent `342` in `eip155:296:0x8004A818BFB912233c491871b3d84c89A494BD9e` |
+
+## On-chain agent identity (ERC-8004)
+
+The agent is registered in the ERC-8004 identity registry on Hedera testnet (contract `0.0.7919997`, EVM address `0x8004A818BFB912233c491871b3d84c89A494BD9e`) as agent `342`. The agent's own Hedera account owns that identity. Its registration file is stored on-chain as a `data:` URI and lists the ENS name that holds the rules, the Hedera account, and the decision log topic. Every log entry carries the identity in its `agent` field, so each decision points back to the registered agent.
+
+`npm run setup:identity` registers the agent the first time and prints the ID to put in `ERC8004_AGENT_ID`. Run it again later to rewrite the registration file, for example after the ENS name changes.
 
 ## Setup
 
@@ -161,6 +169,7 @@ Then:
 npm run swap -- 200                   # swap 200 HBAR for test USDC
 npm run setup:topic                   # create the log topic, then put its ID in HCS_TOPIC_ID
 npm run setup:associate -- 0.0.2661044  # link USDC and the pool's share token to the account
+npm run setup:identity                # register the agent in ERC-8004, then put its ID in ERC8004_AGENT_ID
 npm start                             # run the agent
 ```
 
@@ -214,7 +223,7 @@ agent/
   src/log.ts         decision log on Hedera
   src/agent.ts       one round: read, decide, act, log, update status
   src/index.ts       runs a round every LOOP_INTERVAL_SECONDS
-  scripts/           one-off setup: topic, token links, test swap
+  scripts/           one-off setup: topic, token links, test swap, ERC-8004 identity
   test/              risk check tests
 docs/Mandate_Plan.pdf  the plan we wrote before starting
 ```
