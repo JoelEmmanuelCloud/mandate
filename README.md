@@ -22,7 +22,7 @@ The AI decides what to do. The checks decide how far it may go, and they always 
 | Record | Meaning | Example |
 |---|---|---|
 | `mandate.reserveDays` | Days of bills to keep in cash | `14` |
-| `mandate.dailyBills` | Bills per day, in USDC | `50` |
+| `mandate.dailyBills` | Bills per day, in USDC | `10` |
 | `mandate.maxTrade` | Largest single move, in USDC | `500` |
 | `mandate.maxPoolShare` | Most of the treasury one pool may hold, in percent | `60` |
 | `mandate.maxVolatility` | Largest daily HBAR price swing allowed, in percent | `15` |
@@ -124,6 +124,15 @@ Messages are base64. Large ones can be split into chunks (see `chunk_info`), so 
 
 `status` is one of `done`, `failed`, `refused`, `awaiting_approval`, `hold`. `proposal.by` is `ai`, `rules` (the AI was off or failed) or `approval` (the owner approved a waiting move). A round is only logged when the decision changes, or when a move is made.
 
+## Live on testnet
+
+| What | Where |
+|---|---|
+| Agent account on Hedera | `0.0.11729957` ([HashScan](https://hashscan.io/testnet/account/0.0.11729957)) |
+| Decision log topic | `0.0.11745271` ([messages](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11745271/messages?order=desc)) |
+| SaucerSwap pool (USDC/HBAR) | `0.0.2661044`, share token `0.0.2661045` |
+| Agent wallet for ENS status writes (Sepolia) | `0x9bC4e10794B74B75df8D15999e907B74769905E6` |
+
 ## Setup
 
 Needs Node.js 24 or newer.
@@ -199,6 +208,14 @@ docs/Mandate_Plan.pdf  the plan we wrote before starting
 - `zod` for checking settings
 
 Price history comes from the public CoinGecko API. Pool data is read from the Hedera mirror node.
+
+## Changes from the plan
+
+`docs/Mandate_Plan.pdf` is the plan as we wrote it before the event, kept unchanged. What we changed while building:
+
+- **The AI proposes each move instead of only explaining it.** The plan had fixed checks decide and the AI explain afterwards. Now the AI proposes the move and the same checks refuse it or make it smaller. The checks still have the last word.
+- **Google Gemini instead of Claude** for the proposals.
+- **Status writes use a separate Sepolia wallet** that the owner grants rights to write only the two status records.
 
 ## AI tools used
 
