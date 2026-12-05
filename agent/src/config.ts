@@ -1,0 +1,55 @@
+import { z } from "zod";
+
+const hederaId = z.string().regex(/^\d+\.\d+\.\d+$/, "must look like 0.0.1234");
+const hexKey = z.string().regex(/^(0x)?[0-9a-fA-F]{64}$/, "must be a 32-byte hex private key");
+
+const schema = z.object({
+  HEDERA_NETWORK: z.enum(["testnet", "mainnet"]).default("testnet"),
+  HEDERA_ACCOUNT_ID: hederaId,
+  HEDERA_PRIVATE_KEY: z.string().min(1),
+  HEDERA_KEY_TYPE: z.enum(["ecdsa", "ed25519"]).default("ecdsa"),
+  HEDERA_MIRROR_URL: z.url().optional(),
+  HCS_TOPIC_ID: hederaId.optional(),
+  SAUCERSWAP_ROUTER_ID: hederaId,
+  WHBAR_TOKEN_ID: hederaId,
+  USDC_TOKEN_ID: hederaId,
+  ENS_NAME: z.string().min(3),
+  ENS_STATUS_NAME: z.string().min(3).optional(),
+  SEPOLIA_RPC_URL: z.url(),
+  AGENT_EVM_PRIVATE_KEY: hexKey.optional(),
+  PRICE_HISTORY_URL: z.url().default(
+    "https://api.coingecko.com/api/v3/coins/hedera-hashgraph/market_chart?vs_currency=usd&days=1",
+  ),
+  LOOP_INTERVAL_SECONDS: z.coerce.number().int().min(30).default(180),
+  MIN_MOVE_USDC: z.coerce.number().positive().default(1),
+  MIN_HBAR_FOR_FEES: z.coerce.number().nonnegative().default(5),
+  SLIPPAGE_BPS: z.coerce.number().int().min(1).max(2000).default(100),
+  ANTHROPIC_MODEL: z.string().default("claude-opus-5-5"),
+  EXPLAIN_WITH_AI: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
+});
+
+export type Config = z.infer<typeof schema> & {
+  mirrorUrl: string;
+  statusName: string;
+};
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const parsed = schema.safeParse(env);
+  if (!parsed.success) {
+    const lines = parsed.error.issues.map((i) => `  ${i.path.join(".")}: ${i.message}`);
+    throw new Error(`Invalid settings:\n${lines.join("\n")}`);
+  }
+  const c = parsed.data;
+  return {
+    ...c,
+    mirrorUrl:
+      c.HEDERA_MIRROR_URL ??
+      (c.HEDERA_NETWORK === "mainnet"
+        ? "https://mainnet.mirrornode.hedera.com"
+        : "https://testnet.mirrornode.hedera.com"),
+    statusName: c.ENS_STATUS_NAME ?? c.ENS_NAME,
+  };
+}
