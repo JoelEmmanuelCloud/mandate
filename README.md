@@ -135,6 +135,19 @@ Messages are base64. Large ones can be split into chunks (see `chunk_info`), so 
 | Agent wallet for ENS status writes (Sepolia) | `0x9bC4e10794B74B75df8D15999e907B74769905E6` |
 | On-chain agent identity (ERC-8004) | agent `342` in `eip155:296:0x8004A818BFB912233c491871b3d84c89A494BD9e` |
 
+### First deposit by the agent
+
+On 2026-12-06 at 09:52 UTC the agent deposited 296.25 USDC into pool `0.0.2661044`. Gemini had been holding because HBAR swung 11.3% that day, so this move came from the rule-based proposal (`"by": "rules"` in the log entry). All six checks against the rules on `treasury.mandate.eth` passed first, and the 60% pool share limit set the amount. 19.7 days of bills stayed in cash.
+
+| Step | Transaction |
+|---|---|
+| Approve USDC for the router | [`0.0.11729957@1796550770.475570706`](https://hashscan.io/testnet/transaction/0.0.11729957@1796550770.475570706) |
+| Pool call | [`0.0.11729957@1796550770.739340467`](https://hashscan.io/testnet/transaction/0.0.11729957@1796550770.739340467) |
+| Pool call | [`0.0.11729957@1796550770.845559158`](https://hashscan.io/testnet/transaction/0.0.11729957@1796550770.845559158) |
+| Reset the USDC allowance | [`0.0.11729957@1796550771.034921399`](https://hashscan.io/testnet/transaction/0.0.11729957@1796550771.034921399) |
+| Decision log entry (topic messages 5 and 6) | [`0.0.11729957@1796550771.632055857`](https://hashscan.io/testnet/transaction/0.0.11729957@1796550771.632055857) |
+| Status written to ENS (Sepolia) | [`0xf5d07d78…4411`](https://sepolia.etherscan.io/tx/0xf5d07d78b5f6b67e644b677273bfcb9b4df10518a120f3d5946fbbd0f3384411), [`0x35c27a54…272b`](https://sepolia.etherscan.io/tx/0x35c27a54c91b55ffbc0776e3290e37c27994d17722881499141faa545eb4272b) |
+
 ## On-chain agent identity (ERC-8004)
 
 The agent is registered in the ERC-8004 identity registry on Hedera testnet (contract `0.0.7919997`, EVM address `0x8004A818BFB912233c491871b3d84c89A494BD9e`) as agent `342`. The agent's own Hedera account owns that identity. Its registration file is stored on-chain as a `data:` URI and lists the ENS name that holds the rules, the Hedera account, and the decision log topic. Every log entry carries the identity in its `agent` field, so each decision points back to the registered agent.
