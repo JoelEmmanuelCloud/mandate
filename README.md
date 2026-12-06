@@ -99,7 +99,7 @@ Example log reasons:
 
 ## The public log
 
-Each decision is one JSON message on the topic in `HCS_TOPIC_ID`. Read it from the mirror node:
+Each decision is one JSON record on the topic in `HCS_TOPIC_ID`. Long records span multiple HCS messages. The dashboard reassembles those chunks and links to the whole topic in HashScan. Read topic messages from the mirror node:
 
 ```
 https://testnet.mirrornode.hedera.com/api/v1/topics/<HCS_TOPIC_ID>/messages?order=desc
@@ -316,6 +316,29 @@ Watch it: `gcloud compute ssh mandate-agent --project=<project> --zone=us-centra
 
 Run only one copy of the agent at a time. Two copies on the same account would both make the same moves.
 
+## Treasury dashboard
+
+Open the [live Mandate dashboard](https://mandate-dashboard.anyaogupeter601.workers.dev).
+
+The read-only workspace at `/dashboard` reads the public Hedera testnet topic. Its sidebar jumps to the treasury, decision log, and on-chain evidence. Expand the docks to see snapshot history and public records, or select a decision to inspect the proposal, checks, and outcome in a dialog. Snapshots show the state the agent used before execution.
+
+Run it locally:
+
+```sh
+cd web
+bun install --frozen-lockfile
+bun run dev
+```
+
+The default HCS topic is `0.0.11745271`. Its ENS panel reads `treasury.mandate.eth` through the Sepolia ENSv2 universal resolver. Set `VITE_SEPOLIA_RPC_URL` before the build to override the public RPC. Set `VITE_HCS_TOPIC_ID` to use another Hedera testnet topic. The web app uses public reads and requires no wallet or credentials. The treasury owner edits ENS policy and approvals with their wallet, and the agent signs its own execution transactions.
+
+To publish to Cloudflare Workers with an authenticated Wrangler:
+
+```sh
+bun run build
+wrangler deploy
+```
+
 ## Reading the name and giving the agent status-only rights on ENS (ENSv2)
 
 `treasury.mandate.eth` lives on ENSv2, which the default lookup in `viem` does not see. The agent reads the rules and finds the resolver through the ENSv2 universal resolver `0x85edf8b6b7d4211e2b07aa687506b746357b92cf` (setting `ENS_UNIVERSAL_RESOLVER`).
@@ -370,3 +393,5 @@ MIT. See `LICENSE`.
 
 - The agent code in `agent/` (all of `src/`, `scripts/` and `test/`) and this README were written with Claude Code, from the plan in `docs/Mandate_Plan.pdf`. We reviewed and tested the code.
 - At run time the agent calls Google Gemini (`gemini-4-hydrogen` by default) in `agent/src/propose.ts` to propose each move and give its reasoning. The checks in `agent/src/risk.ts` then refuse it or make it smaller. The request is sent with `store: false`, so Google does not keep the conversation.
+
+- Codex drafted the dashboard plan and submission materials in `docs/` and implemented the read-only dashboard in `web/`, including its Cloudflare configuration. The frontend uses React, TypeScript, and Vite. The landing page uses the Injectivity project’s WebGL Aurora renderer under its [MIT license](web/public/licenses/injectivity-aurora.txt). ChatGPT image generation created the submission cover.
