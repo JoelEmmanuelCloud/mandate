@@ -15,6 +15,17 @@ A small business or DAO keeps money in USDC. Most of it sits idle, but some is n
 7. It writes the AI's proposal, its reasoning, the checks and the final decision to a Hedera Consensus Service topic that only its key can write to.
 8. It updates its own status records on the ENS name. It cannot change the rule records.
 
+```
+   Owner                        Sepolia                               Hedera testnet
+   -----                        -------                               --------------
+   writes rules  ---------->  treasury.mandate.eth
+                               8 rule records  ------ read ------>  Agent (Node.js, agent 342 in ERC-8004)
+                               2 status records <---- write -----     |  1. Gemini proposes a move
+                                                                      |  2. fixed checks apply the rules
+   CoinGecko HBAR prices  ------------------------------- read --->   |  3. move runs on SaucerSwap pool 0.0.2661044
+   Mirror node: balances, pool reserves  ---------------- read --->   |  4. decision logged to HCS topic 0.0.11745271
+```
+
 The AI decides what to do. The checks decide how far it may go, and they always have the last word. The AI does not see the limits, so it cannot talk its way around them. If the AI call fails, the agent falls back to a simple rule-based proposal and the same checks still apply.
 
 ## The rules (text records on the ENS name)
@@ -125,6 +136,26 @@ Messages are base64. Large ones can be split into chunks (see `chunk_info`), so 
 
 `status` is one of `done`, `failed`, `refused`, `awaiting_approval`, `hold`. `proposal.by` is `ai`, `rules` (the AI was off or failed) or `approval` (the owner approved a waiting move). A round is only logged when the decision changes, when a move is made, or after the agent restarts.
 
+## What is built, and where
+
+Each claim in this README, the code that does it, and where to see it happen.
+
+| Claim | Code | Proof on chain |
+|---|---|---|
+| Rules are read from text records on the ENS name, through the ENSv2 universal resolver | `agent/src/ens.ts` (`Ens.readRules`, `parseRules`) | rules on [`treasury.mandate.eth`](https://sepolia.app.ens.domains/treasury.mandate.eth) |
+| A missing or bad rule stops all moves | `agent/src/ens.ts` (`parseRules`), `agent/src/agent.ts` | log messages 1 and 2 |
+| Gemini proposes each move and never sees the limits | `agent/src/propose.ts` (`ProposalInput` has no rule fields) | AI reasoning in log messages 3 to 16 |
+| Fixed checks refuse or shrink the move and have the last word | `agent/src/risk.ts` (`decide`, `deposit`) | `checks` in every log entry |
+| Moves above `approvalAbove` wait for the owner's ID in `mandate.approve` | `agent/src/risk.ts` (`deposit`), `agent/src/agent.ts` | built and tested in `agent/test/risk.test.ts`; not yet triggered live |
+| Price swings are measured from 24 hours of hourly HBAR prices | `agent/src/prices.ts` (`dailyVolatility`) | `state.volatility` in every log entry |
+| Deposits and withdrawals run on SaucerSwap with a 1% slippage limit | `agent/src/saucerswap.ts` (`deposit`, `withdraw`, `quote`) | [`0.0.11729957@1796550770.739340467`](https://hashscan.io/testnet/transaction/0.0.11729957@1796550770.739340467), [`0.0.11729957@1796559545.870169307`](https://hashscan.io/testnet/transaction/0.0.11729957@1796559545.870169307) |
+| Every decision is logged to an HCS topic only the agent's key can write to | `agent/src/log.ts` (`writeLog`), `agent/scripts/create-topic.ts` (`setSubmitKey`) | topic [`0.0.11745271`](https://hashscan.io/testnet/topic/0.0.11745271) |
+| The agent writes only its two status records on the ENS name | `agent/src/ens.ts` (`Ens.writeStatus`) | [`0xf5d07d78…4411`](https://sepolia.etherscan.io/tx/0xf5d07d78b5f6b67e644b677273bfcb9b4df10518a120f3d5946fbbd0f3384411) |
+| The agent has an ERC-8004 identity, and every log entry carries it | `agent/scripts/register-identity.ts`, `agent/src/config.ts` (`agentIdentity`) | [`0.0.11729957@1796476016.834267861`](https://hashscan.io/testnet/transaction/0.0.11729957@1796476016.834267861) |
+| The checks are tested | `agent/test/risk.test.ts` (22 tests) | `npm test` |
+
+Nothing is mocked. The agent runs against Hedera testnet, SaucerSwap testnet and the ENS name on Sepolia.
+
 ## Live on testnet
 
 | What | Where |
@@ -197,6 +228,23 @@ The 09:52 deposit came from the rule-based proposal. The AI had been holding bec
 Log messages 1 and 2 (2026-12-05) are holds from before the rules were set on the ENS name.
 
 Balances after these runs: 397.57 USDC in cash and 3.03 pool shares, worth about 94.6 USDC.
+
+## Fit with the Hedera "Smartest DeFi Agent" prize
+
+| Requirement | Where it is met |
+|---|---|
+| An AI agent that decides on and executes at least one DeFi action on Hedera | Gemini chose two withdrawals of 100 USDC from SaucerSwap pool `0.0.2661044` on its own (log messages 9 to 14). See "Decisions by the agent" above. |
+| Public GitHub repo with a README covering setup, architecture and how the agent decides | "Setup", "How it works", "How the agent decides" and "What is built, and where" in this README |
+| Demo video of five minutes or less | Linked in the submission |
+
+| Extra point | Status |
+|---|---|
+| Reacts to live data | Yes. Live HBAR prices from CoinGecko and live pool reserves from the mirror node, every round. |
+| Guardrails like spending limits or human approval for large moves | Yes. `maxTrade`, `maxPoolShare`, `reserveDays`, `maxVolatility` and `paused` are enforced on every move. Owner approval above `approvalAbove` is built and tested, not yet triggered live. |
+| Useful decision audit trail on HCS | Yes. Every decision with the AI's reasoning, each check and the transaction IDs, on topic `0.0.11745271`. |
+| On-chain agent identity using ERC-8004 | Yes. Agent `342`, owned by the agent's own account. |
+| Multiple agents coordinating or competing | No. |
+| Pays for its own data via x402 | No. |
 
 ## On-chain agent identity (ERC-8004)
 
@@ -313,6 +361,10 @@ Price history comes from the public CoinGecko API. Pool data is read from the He
 - **Status writes use a separate Sepolia wallet** that the owner grants rights to write only the two status records.
 - **The agent has an on-chain identity.** It is registered as agent `342` in the ERC-8004 registry on Hedera testnet, and every log entry carries that ID.
 - **ENS is read through the ENSv2 universal resolver**, because the name is on ENSv2.
+
+## License
+
+MIT. See `LICENSE`.
 
 ## AI tools used
 
