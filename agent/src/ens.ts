@@ -68,7 +68,11 @@ export class Ens {
   }
 
   async readText(name: string, key: string): Promise<string | null> {
-    const value = await this.reader.getEnsText({ name: normalize(name), key });
+    const value = await this.reader.getEnsText({
+      name: normalize(name),
+      key,
+      universalResolverAddress: this.config.ENS_UNIVERSAL_RESOLVER,
+    });
     return value && value.trim() !== "" ? value.trim() : null;
   }
 
@@ -83,7 +87,10 @@ export class Ens {
   async writeStatus(records: Partial<Record<keyof typeof STATUS_KEYS, string>>): Promise<string[]> {
     if (!this.writer) return [];
     const name = normalize(this.config.statusName);
-    const resolver = await this.reader.getEnsResolver({ name });
+    const resolver = await this.reader.getEnsResolver({
+      name,
+      universalResolverAddress: this.config.ENS_UNIVERSAL_RESOLVER,
+    });
     const permissioned = await this.reader
       .readContract({
         address: resolver,

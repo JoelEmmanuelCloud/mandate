@@ -16,6 +16,11 @@ const schema = z.object({
   ENS_NAME: z.string().min(3),
   ENS_STATUS_NAME: z.string().min(3).optional(),
   SEPOLIA_RPC_URL: z.url(),
+  ENS_UNIVERSAL_RESOLVER: z
+    .string()
+    .regex(/^0x[0-9a-fA-F]{40}$/, "must be a 20-byte hex address")
+    .transform((v) => v as `0x${string}`)
+    .default("0x85edf8b6b7d4211e2b07aa687506b746357b92cf"),
   AGENT_EVM_PRIVATE_KEY: hexKey.optional(),
   PRICE_HISTORY_URL: z.url().default(
     "https://api.coingecko.com/api/v3/coins/hedera-hashgraph/market_chart?vs_currency=usd&days=1",
