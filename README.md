@@ -123,30 +123,80 @@ Messages are base64. Large ones can be split into chunks (see `chunk_info`), so 
 }
 ```
 
-`status` is one of `done`, `failed`, `refused`, `awaiting_approval`, `hold`. `proposal.by` is `ai`, `rules` (the AI was off or failed) or `approval` (the owner approved a waiting move). A round is only logged when the decision changes, or when a move is made.
+`status` is one of `done`, `failed`, `refused`, `awaiting_approval`, `hold`. `proposal.by` is `ai`, `rules` (the AI was off or failed) or `approval` (the owner approved a waiting move). A round is only logged when the decision changes, when a move is made, or after the agent restarts.
 
 ## Live on testnet
 
 | What | Where |
 |---|---|
 | Agent account on Hedera | `0.0.11729957` ([HashScan](https://hashscan.io/testnet/account/0.0.11729957)) |
-| Decision log topic | `0.0.11745271` ([messages](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11745271/messages?order=desc)) |
+| Decision log topic | `0.0.11745271` ([HashScan](https://hashscan.io/testnet/topic/0.0.11745271), [mirror node](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11745271/messages?order=desc)) |
 | SaucerSwap pool (USDC/HBAR) | `0.0.2661044`, share token `0.0.2661045` |
+| ENS name with the rules (Sepolia) | [`treasury.mandate.eth`](https://sepolia.app.ens.domains/treasury.mandate.eth), owned by `0x20766Db96bD63ED2c119212d2E4c28367f3c0165` |
+| ENS resolver (ENSv2, permissioned) | `0x4D3aeC808024d4df9809350ce0eD4B1dA571935a` |
 | Agent wallet for ENS status writes (Sepolia) | `0x9bC4e10794B74B75df8D15999e907B74769905E6` |
 | On-chain agent identity (ERC-8004) | agent `342` in `eip155:296:0x8004A818BFB912233c491871b3d84c89A494BD9e` |
+| Dashboard | [mandate-dashboard.anyaogupeter601.workers.dev](https://mandate-dashboard.anyaogupeter601.workers.dev/) |
 
-### First deposit by the agent
+Rules on `treasury.mandate.eth` during the runs below: `reserveDays` 14, `dailyBills` 10, `maxTrade` 500, `maxPoolShare` 60, `maxVolatility` 15, `approvalAbove` 1000, `pools` `0.0.2661044`, `paused` false.
 
-On 2026-12-06 at 09:52 UTC the agent deposited 296.25 USDC into pool `0.0.2661044`. Gemini had been holding because HBAR swung 11.3% that day, so this move came from the rule-based proposal (`"by": "rules"` in the log entry). All six checks against the rules on `treasury.mandate.eth` passed first, and the 60% pool share limit set the amount. 19.7 days of bills stayed in cash.
+## End-to-end record of the live runs
 
-| Step | Transaction |
-|---|---|
-| Approve USDC for the router | [`0.0.11729957@1796550770.475570706`](https://hashscan.io/testnet/transaction/0.0.11729957@1796550770.475570706) |
-| Pool call | [`0.0.11729957@1796550770.739340467`](https://hashscan.io/testnet/transaction/0.0.11729957@1796550770.739340467) |
-| Pool call | [`0.0.11729957@1796550770.845559158`](https://hashscan.io/testnet/transaction/0.0.11729957@1796550770.845559158) |
-| Reset the USDC allowance | [`0.0.11729957@1796550771.034921399`](https://hashscan.io/testnet/transaction/0.0.11729957@1796550771.034921399) |
-| Decision log entry (topic messages 5 and 6) | [`0.0.11729957@1796550771.632055857`](https://hashscan.io/testnet/transaction/0.0.11729957@1796550771.632055857) |
-| Status written to ENS (Sepolia) | [`0xf5d07d78…4411`](https://sepolia.etherscan.io/tx/0xf5d07d78b5f6b67e644b677273bfcb9b4df10518a120f3d5946fbbd0f3384411), [`0x35c27a54…272b`](https://sepolia.etherscan.io/tx/0x35c27a54c91b55ffbc0776e3290e37c27994d17722881499141faa545eb4272b) |
+Everything below happened on Hedera testnet and Sepolia and can be checked on HashScan and Etherscan. Times are UTC.
+
+### 1. Setting up the agent account (2026-12-05)
+
+| Time | Step | Transaction |
+|---|---|---|
+| 12:18 | Link USDC `0.0.5449` to the account | [`0.0.11729957@1796473126.959239611`](https://hashscan.io/testnet/transaction/0.0.11729957@1796473126.959239611) |
+| 12:18, 12:19 | First two test swaps reverted (`INVALID_ALIAS_KEY`: output sent to the long-zero address). Fixed by sending output to the account's EVM address. | [`0.0.11729957@1796473131.733496024`](https://hashscan.io/testnet/transaction/0.0.11729957@1796473131.733496024), [`0.0.11729957@1796473134.357511790`](https://hashscan.io/testnet/transaction/0.0.11729957@1796473134.357511790) |
+| 12:20 | Swap 200 HBAR for 493.88 test USDC | [`0.0.11729957@1796473231.740685706`](https://hashscan.io/testnet/transaction/0.0.11729957@1796473231.740685706) |
+| 12:21 | Create the decision log topic `0.0.11745271` | [`0.0.11729957@1796473260.135451388`](https://hashscan.io/testnet/transaction/0.0.11729957@1796473260.135451388) |
+| 12:21 | Link the pool share token `0.0.2661045` | [`0.0.11729957@1796473275.758905759`](https://hashscan.io/testnet/transaction/0.0.11729957@1796473275.758905759) |
+
+### 2. Hand-run tests of the pool code (2026-12-05)
+
+These were run by hand through the agent's SaucerSwap code to test it. They were not decisions by the agent and are not in the log.
+
+| Time | Step | Transaction |
+|---|---|---|
+| 12:25 | Test deposit: swap half the USDC to HBAR | [`0.0.11729957@1796473545.732761416`](https://hashscan.io/testnet/transaction/0.0.11729957@1796473545.732761416) |
+| 12:25 | Test deposit: add liquidity | [`0.0.11729957@1796473545.454017401`](https://hashscan.io/testnet/transaction/0.0.11729957@1796473545.454017401) |
+| 12:26 | Test withdrawal: remove liquidity | [`0.0.11729957@1796473580.283224906`](https://hashscan.io/testnet/transaction/0.0.11729957@1796473580.283224906) |
+| 12:26 | Test withdrawal: swap the HBAR back to USDC | [`0.0.11729957@1796473581.819190176`](https://hashscan.io/testnet/transaction/0.0.11729957@1796473581.819190176) |
+| 12:27 | Second test deposit (swap, add liquidity) | [`0.0.11729957@1796473642.983143878`](https://hashscan.io/testnet/transaction/0.0.11729957@1796473642.983143878), [`0.0.11729957@1796473645.292550658`](https://hashscan.io/testnet/transaction/0.0.11729957@1796473645.292550658) |
+| 12:27 | Second test withdrawal (remove liquidity, swap back) | [`0.0.11729957@1796473657.721940979`](https://hashscan.io/testnet/transaction/0.0.11729957@1796473657.721940979), [`0.0.11729957@1796473659.218383652`](https://hashscan.io/testnet/transaction/0.0.11729957@1796473659.218383652) |
+
+### 3. On-chain identity (2026-12-05)
+
+| Time | Step | Transaction |
+|---|---|---|
+| 13:07 | Register the agent in the ERC-8004 registry `0.0.7919997` (agent `342`) | [`0.0.11729957@1796476016.834267861`](https://hashscan.io/testnet/transaction/0.0.11729957@1796476016.834267861) |
+| 13:07 | Write the registration file on-chain | [`0.0.11729957@1796476017.584187005`](https://hashscan.io/testnet/transaction/0.0.11729957@1796476017.584187005) |
+
+### 4. The ENS name (Sepolia, 2026-12-06)
+
+The owner registered `mandate.eth` ([`0xc50a17e4…51c7`](https://sepolia.etherscan.io/tx/0xc50a17e4c10b7ff5614fc96c63891870ffd089073b697ce4ee85af3f568c51c7)), created `treasury.mandate.eth` on an ENSv2 permissioned resolver, wrote the eight rule records, and gave the agent wallet rights to write only `mandate.status.lastAction` and `mandate.status.balance`. We checked the rights by simulating writes from the agent wallet: both status records are allowed and `mandate.maxTrade` is refused.
+
+### 5. Decisions by the agent (2026-12-06)
+
+Each row is one entry in the decision log. Long entries are split across two topic messages.
+
+| Time | Log messages | Proposed by | Decision | Transactions |
+|---|---|---|---|---|
+| 09:25 | 3, 4 | AI | Hold. HBAR rose 10% in a day with an 11.3% daily swing. | none |
+| 09:52 | 5, 6 | rules | Deposit 296.25 USDC. All six checks passed; the 60% pool share limit set the amount. | approve [`0.0.11729957@1796550770.475570706`](https://hashscan.io/testnet/transaction/0.0.11729957@1796550770.475570706), swap [`0.0.11729957@1796550770.845559158`](https://hashscan.io/testnet/transaction/0.0.11729957@1796550770.845559158), add liquidity [`0.0.11729957@1796550770.739340467`](https://hashscan.io/testnet/transaction/0.0.11729957@1796550770.739340467), reset allowance [`0.0.11729957@1796550771.034921399`](https://hashscan.io/testnet/transaction/0.0.11729957@1796550771.034921399) |
+| 09:54 | 7, 8 | AI | Hold. | none |
+| 12:19 | 9, 10 | AI | Withdraw 100 USDC. HBAR rose 14.6% in a day, so it cut the pool position. | approve [`0.0.11729957@1796559544.037602476`](https://hashscan.io/testnet/transaction/0.0.11729957@1796559544.037602476), remove liquidity [`0.0.11729957@1796559545.870169307`](https://hashscan.io/testnet/transaction/0.0.11729957@1796559545.870169307), swap back [`0.0.11729957@1796559545.261246011`](https://hashscan.io/testnet/transaction/0.0.11729957@1796559545.261246011) |
+| 12:22 | 11, 12 | AI | Hold. Cash covers 29.8 days; another move would waste fees. | none |
+| 12:48 | 13, 14 | AI | Withdraw 100 USDC. HBAR rose 18.4% in a day. | approve [`0.0.11729957@1796561298.233247961`](https://hashscan.io/testnet/transaction/0.0.11729957@1796561298.233247961), remove liquidity [`0.0.11729957@1796561296.362320344`](https://hashscan.io/testnet/transaction/0.0.11729957@1796561296.362320344), swap back [`0.0.11729957@1796561304.517861244`](https://hashscan.io/testnet/transaction/0.0.11729957@1796561304.517861244) |
+| 12:54 | 15, 16 | AI | Hold, leaving 94.61 USDC in the pool. | none |
+
+The 09:52 deposit came from the rule-based proposal. The AI had been holding because of the price swings, so we turned AI proposals off for one round (`PROPOSE_WITH_AI=false`) to show a deposit going through the checks, then turned them back on. The two withdrawals after that were the AI's own choices. After each move the agent wrote its new status to `treasury.mandate.eth`, for example [`0xf5d07d78…4411`](https://sepolia.etherscan.io/tx/0xf5d07d78b5f6b67e644b677273bfcb9b4df10518a120f3d5946fbbd0f3384411) and [`0x35c27a54…272b`](https://sepolia.etherscan.io/tx/0x35c27a54c91b55ffbc0776e3290e37c27994d17722881499141faa545eb4272b) after the deposit.
+
+Log messages 1 and 2 (2026-12-05) are holds from before the rules were set on the ENS name.
+
+Balances after these runs: 397.57 USDC in cash and 3.03 pool shares, worth about 94.6 USDC.
 
 ## On-chain agent identity (ERC-8004)
 
@@ -174,6 +224,8 @@ Fill in `.env`:
 | `ENS_STATUS_NAME` | Leave empty to write status on `ENS_NAME`. Set it to a subname such as `status.treasury.mandate.eth` if the agent gets its own subname instead. |
 | `SEPOLIA_RPC_URL` | Any Sepolia RPC URL |
 | `AGENT_EVM_PRIVATE_KEY` | The Sepolia key the owner gave status-only write rights. Leave empty to skip status writes. |
+| `ENS_UNIVERSAL_RESOLVER` | Optional. The ENSv2 universal resolver on Sepolia. The default is the current one. |
+| `ERC8004_AGENT_ID` | The agent's ID from `npm run setup:identity`. Leave empty before registering. |
 | `GEMINI_API_KEY` | A Gemini API key from aistudio.google.com, for the AI that proposes each move. `GEMINI_MODEL` picks the model. Leave the key empty or set `PROPOSE_WITH_AI=false` to use the rule-based proposal instead. |
 
 Then:
@@ -216,9 +268,11 @@ Watch it: `gcloud compute ssh mandate-agent --project=<project> --zone=us-centra
 
 Run only one copy of the agent at a time. Two copies on the same account would both make the same moves.
 
-## Giving the agent status-only rights on ENS (ENSv2)
+## Reading the name and giving the agent status-only rights on ENS (ENSv2)
 
-On the ENSv2 permissioned resolver the owner grants a separate address the right to write one text record key. For each status key, the owner calls `grantSetterRoles(setter, agentAddress)`, where `setter` is the encoded call `setText(0x, "mandate.status.lastAction", "")`. The agent's key then cannot write any `mandate.*` rule records. The agent detects the ENSv2 resolver and calls `setText(bytes name, string key, string value)`. On an older resolver it calls `setText(bytes32 node, string key, string value)`.
+`treasury.mandate.eth` lives on ENSv2, which the default lookup in `viem` does not see. The agent reads the rules and finds the resolver through the ENSv2 universal resolver `0x85edf8b6b7d4211e2b07aa687506b746357b92cf` (setting `ENS_UNIVERSAL_RESOLVER`).
+
+On the ENSv2 permissioned resolver the owner grants a separate address the right to write one text record key. The agent's key then cannot write any `mandate.*` rule records. Before writing, the agent asks the resolver whether it supports the newer `setText(bytes name, string key, string value)` call (interface `0x8c2427cc`). If it does, the agent uses it. If not, it calls `setText(bytes32 node, string key, string value)`. The live resolver answers no, so the agent uses the second form, and the granted rights apply to it.
 
 If limited rights are not available, give the agent its own subname (for example `status.treasury.mandate.eth`) and set `ENS_STATUS_NAME`.
 
@@ -257,6 +311,8 @@ Price history comes from the public CoinGecko API. Pool data is read from the He
 - **The AI proposes each move instead of only explaining it.** The plan had fixed checks decide and the AI explain afterwards. Now the AI proposes the move and the same checks refuse it or make it smaller. The checks still have the last word.
 - **Google Gemini instead of Claude** for the proposals.
 - **Status writes use a separate Sepolia wallet** that the owner grants rights to write only the two status records.
+- **The agent has an on-chain identity.** It is registered as agent `342` in the ERC-8004 registry on Hedera testnet, and every log entry carries that ID.
+- **ENS is read through the ENSv2 universal resolver**, because the name is on ENSv2.
 
 ## AI tools used
 
