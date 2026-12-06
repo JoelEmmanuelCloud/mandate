@@ -46,6 +46,7 @@ test("reassembles interleaved chunks before UTF-8 decoding and uses the first se
   assert.equal(entries[1].proposal.amount, 100);
   assert.equal(entries[1].ens, "treasury.mandate.eth");
   assert.deepEqual(entries[1].sequences, [20, 22]);
+  assert.deepEqual(entries[1].messages, ["1796547600.000000020", "1796547600.000000022"]);
   assert.equal(entries[1].id, "decision");
 });
 

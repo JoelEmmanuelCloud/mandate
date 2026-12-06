@@ -45,6 +45,12 @@ export function inPeriod(decisions: Decision[], period: PeriodId, now = Date.now
   return span === Infinity ? decisions : decisions.filter((decision) => now - Date.parse(decision.at) <= span);
 }
 
+/** A move above the approval limit that is waiting for the owner did not break a rule: it needs a sign-off. */
+export function checkResult(decision: Decision, check: Decision["checks"][number]): "pass" | "fail" | "owner" {
+  if (check.passed) return "pass";
+  return decision.status === "awaiting_approval" && /(^|\.)approvalAbove$/.test(check.rule) ? "owner" : "fail";
+}
+
 export function checkStats(decisions: Decision[]) {
   const rules = new Map<string, { rule: string; passed: number; total: number }>();
   let checked = 0;
@@ -52,12 +58,12 @@ export function checkStats(decisions: Decision[]) {
   for (const decision of decisions) {
     if (!decision.checks.length) continue;
     checked++;
-    if (decision.checks.every((check) => check.passed)) clean++;
+    if (decision.checks.every((check) => checkResult(decision, check) !== "fail")) clean++;
     for (const check of decision.checks) {
       const rule = check.rule.replace(/^mandate\./, "");
       const entry = rules.get(rule) ?? { rule, passed: 0, total: 0 };
       entry.total++;
-      if (check.passed) entry.passed++;
+      if (checkResult(decision, check) !== "fail") entry.passed++;
       rules.set(rule, entry);
     }
   }

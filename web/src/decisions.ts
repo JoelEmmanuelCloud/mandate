@@ -7,6 +7,8 @@ const sources = ["ai", "rules", "approval"] as const;
 export type Decision = {
   sequence: number;
   sequences: number[];
+  /** Consensus timestamp of each HCS message, in the same order as sequences. */
+  messages: string[];
   id: string | null;
   consensus: string;
   at: string;
@@ -47,12 +49,17 @@ export function explorerUrl(topic: string) {
   return `${hashscan}/topic/${encodeURIComponent(topic)}`;
 }
 
+/** HashScan opens the exact HCS message from its consensus timestamp. */
+export function messageUrl(consensus: string) {
+  return /^\d+\.\d{1,9}$/.test(consensus) ? `${hashscan}/transaction/${consensus}` : null;
+}
+
 export function transactionUrl(id: string) {
   const match = /^(\d+\.\d+\.\d+)[@-](\d+)[.-](\d{9})$/.exec(id);
   return match ? `${hashscan}/transaction/${match[1]}@${match[2]}.${match[3]}` : null;
 }
 
-function parseDecision(bytes: Uint8Array, sequences: number[], consensus: string): Decision | null {
+function parseDecision(bytes: Uint8Array, sequences: number[], messages: string[]): Decision | null {
   let value: unknown;
   try {
     value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
@@ -79,8 +86,9 @@ function parseDecision(bytes: Uint8Array, sequences: number[], consensus: string
   return {
     sequence: sequences[0],
     sequences,
+    messages,
     id: nullableString(value.id),
-    consensus,
+    consensus: messages[0],
     at: value.at,
     agent: nullableString(value.agent),
     ens: nullableString(value.ens)?.trim() || null,
@@ -124,7 +132,7 @@ function decode(chunks: Chunk[]) {
     bytes.set(part, offset);
     offset += part.length;
   }
-  return parseDecision(bytes, chunks.map(({ sequence }) => sequence), first.consensus);
+  return parseDecision(bytes, chunks.map(({ sequence }) => sequence), chunks.map(({ consensus }) => consensus));
 }
 
 export function decodeMessages(messages: unknown[]): Decision[] {

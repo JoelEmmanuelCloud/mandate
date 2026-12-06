@@ -3,8 +3,8 @@ import { AnimatedNumber } from "./AnimatedNumber";
 import { Aurora } from "./Aurora";
 import { EnsRules } from "./EnsPanel";
 import { ensAppUrl } from "./ens";
-import { explorerUrl, transactionUrl, type Decision } from "./decisions";
-import { change, checkStats, countBy, inPeriod, periods, relative, snapshotsOf, type PeriodId, type Snapshot } from "./insights";
+import { explorerUrl, messageUrl, transactionUrl, type Decision } from "./decisions";
+import { change, checkResult, checkStats, countBy, inPeriod, periods, relative, snapshotsOf, type PeriodId, type Snapshot } from "./insights";
 import { GlassDialog, HoverMenu, Popover, Toasts, useToasts } from "./overlays";
 import { actionLabels, amount, Brand, date, fullDate, Icon, proposalSources, Status, statusLabel, statusLabels, usdc } from "./ui";
 import { BarChart } from "./widgets";
@@ -21,7 +21,15 @@ export type Feed = { decisions: Decision[]; fetchedAt: Date | null; pending: boo
 const initialTopic = "0.0.11745271";
 const registeredAgent = "eip155:296:0x8004a818bfb912233c491871b3d84c89a494bd9e:342";
 const beforeRules = (decision: Decision, topic: string) => topic === initialTopic && decision.sequence <= 2 && decision.id === "rules";
-const recordLabel = (decision: Decision) => `${decision.sequences.length === 1 ? "HCS message" : "HCS messages"} ${decision.sequences.map((sequence) => `#${sequence}`).join(", ")}`;
+/** One link per HCS message, each opening that exact entry in HashScan. A decision can span several messages. */
+function MessageLinks({ decision, topic, icon = false }: { decision: Decision; topic: string; icon?: boolean }) {
+  return <>{decision.sequences.map((sequence, index) => {
+    const url = messageUrl(decision.messages[index] ?? "") ?? explorerUrl(topic);
+    const part = decision.sequences.length > 1 ? ` (part ${index + 1} of ${decision.sequences.length})` : "";
+    return <a key={sequence} href={url} target="_blank" rel="noreferrer" aria-label={`HCS message ${sequence}${part} in HashScan`}>HCS message #{sequence}{icon && <> <Icon name="external" size={13} /></>}</a>;
+  })}</>;
+}
+const checkLabels = { pass: "Pass", fail: "Fail", owner: "Needs owner" };
 const describeMove = (move: Pick<Decision, "action" | "amount">) => move.action === "hold" ? "Hold" : `${actionLabels[move.action]} ${usdc(move.amount)}`;
 const price = new Intl.NumberFormat("en", { style: "currency", currency: "USD", minimumFractionDigits: 5, maximumFractionDigits: 5 });
 const oneDecimal = new Intl.NumberFormat("en", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -117,7 +125,7 @@ function DecisionRows({ decisions, topic, page, copy, limit }: { decisions: Deci
     <HoverMenu label={`Actions for decision ${decision.sequence}`}>
       <a href={decisionLink(page, decision.sequence)}>Inspect decision</a>
       <button type="button" onClick={() => copy(String(decision.sequence), `Decision #${decision.sequence}`)}>Copy sequence</button>
-      <a href={explorerUrl(topic)} target="_blank" rel="noreferrer">Open topic in HashScan</a>
+      <MessageLinks decision={decision} topic={topic} />
       {decision.txs.map((id, index) => { const url = transactionUrl(id); return url ? <a key={id} href={url} target="_blank" rel="noreferrer">Transaction {index + 1}</a> : null; })}
     </HoverMenu>
   </li>)}</ul>;
@@ -258,7 +266,7 @@ function Evidence({ decisions, topic, copy }: { decisions: Decision[]; topic: st
     <GlassDialog open={open === "records"} onClose={() => setOpen(null)} label="Records and transactions" className="sheet">
       <DialogHead title="Records and transactions" sub={`${decisions.length} decisions`} close={() => setOpen(null)} />
       <ul className="record-list">{decisions.map((decision) => <li key={decision.sequence}>
-        <a href={explorerUrl(topic)} target="_blank" rel="noreferrer">{recordLabel(decision)}</a>
+        <MessageLinks decision={decision} topic={topic} />
         {decision.txs.map((id, index) => { const url = transactionUrl(id); return url ? <a key={`${id}-${index}`} href={url} target="_blank" rel="noreferrer">Tx {index + 1}</a> : <span key={`${id}-${index}`} className="mono">{id}</span>; })}
       </li>)}</ul>
     </GlassDialog>
@@ -300,7 +308,9 @@ function ExportDialog({ open, onClose, all, scoped, topic, period }: { open: boo
 
 function DecisionDetail({ decision, topic }: { decision: Decision; topic: string }) {
   const proposal = decision.proposal;
-  const passed = decision.checks.filter((check) => check.passed).length;
+  const results = decision.checks.map((check) => checkResult(decision, check));
+  const passed = results.filter((result) => result === "pass").length;
+  const owner = results.filter((result) => result === "owner").length;
   return <div className="sheet-body">
     {beforeRules(decision, topic) && <p className="note">Before rules were set</p>}
     {decision.status === "awaiting_approval" && decision.ens && decision.id && /^[a-f0-9]{10}$/i.test(decision.id) && <p className="note">
@@ -308,14 +318,14 @@ function DecisionDetail({ decision, topic }: { decision: Decision; topic: string
     </p>}
     <ol className="steps">
       <li><h3>{proposalSources[proposal.by]}</h3><strong>{describeMove(proposal)}</strong>{proposal.reasoning && <p>{proposal.reasoning}</p>}</li>
-      <li><h3>Risk checks · {decision.checks.length ? `${passed}/${decision.checks.length} passed` : "none recorded"}</h3>
-        {decision.checks.length > 0 && <ul className="checks">{decision.checks.map((check, index) => <li key={`${check.rule}-${index}`} className={check.passed ? undefined : "failed"}>
-          <span>{check.passed ? "Pass" : "Fail"}</span><div><strong className="mono">{check.rule.replace(/^mandate\./, "")}</strong><p>{check.note}</p></div>
+      <li><h3>Risk checks · {decision.checks.length ? `${passed}/${decision.checks.length} passed${owner ? ` · ${owner} needs owner` : ""}` : "none recorded"}</h3>
+        {decision.checks.length > 0 && <ul className="checks">{decision.checks.map((check, index) => <li key={`${check.rule}-${index}`} className={results[index] === "pass" ? undefined : results[index] === "owner" ? "owner" : "failed"}>
+          <span>{checkLabels[results[index]!]}</span><div><strong className="mono">{check.rule.replace(/^mandate\./, "")}</strong><p>{check.note}</p></div>
         </li>)}</ul>}</li>
       <li><h3>Final decision</h3><strong>{decision.status === "refused" ? "Refused" : describeMove(decision)}</strong>{decision.pool && <small>Pool {decision.pool}</small>}<p>{decision.reason}</p>{decision.error && <p className="error-text">{decision.error}</p>}</li>
     </ol>
     {decision.state && <dl className="kv"><div><dt>Cash before</dt><dd>{usdc(decision.state.cash)}</dd></div><div><dt>In pools</dt><dd>{usdc(decision.state.pooled)}</dd></div><div><dt>Bills covered</dt><dd>{decision.state.days === null ? "Unavailable" : `${amount.format(decision.state.days)} days`}</dd></div></dl>}
-    <div className="dialog-links"><a href={explorerUrl(topic)} target="_blank" rel="noreferrer">{recordLabel(decision)} <Icon name="external" size={13} /></a>
+    <div className="dialog-links"><MessageLinks decision={decision} topic={topic} icon />
       {decision.txs.map((id, index) => { const url = transactionUrl(id); return url ? <a key={`${id}-${index}`} href={url} target="_blank" rel="noreferrer">Transaction {index + 1} <Icon name="external" size={13} /></a> : <span className="mono" key={`${id}-${index}`}>{id}</span>; })}
     </div>
   </div>;

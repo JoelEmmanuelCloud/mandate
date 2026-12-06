@@ -211,9 +211,10 @@
 .steps small { display: block; margin-top: 2px; color: var(--subtle); font-size: 12px; }
 .steps p { margin-top: 4px; color: var(--muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
 .checks { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
-.checks li { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 10px; align-items: start; }
+.checks li { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 10px; align-items: start; }
 .checks li > span { padding: 2px 0; text-align: center; font-size: 10.5px; font-weight: 700; color: #fff; background: var(--blue); }
 .checks li.failed > span { color: var(--blue-light); background: none; border: 1px solid var(--blue); }
+.checks li.owner > span { color: var(--blue-light); background: none; border: 1px dashed var(--blue-light); }
 .checks strong { font-size: 12px; }
 .checks p { margin-top: 1px; font-size: 12px; }
 .error-text { padding-left: 8px; border-left: 2px solid var(--blue-light); color: var(--ink) !important; }
